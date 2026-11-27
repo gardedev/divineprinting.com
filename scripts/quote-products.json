@@ -464,5 +464,14 @@
       "page_count",
       "message"
     ]
+  },
+  "church-welcome-package": {
+    "name": "Church Welcome Package",
+    "adapter": "form",
+    "newForm": false,
+    "optionFields": [
+      "delivery_date",
+      "message"
+    ]
   }
 }

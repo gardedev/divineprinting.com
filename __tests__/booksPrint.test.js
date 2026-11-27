@@ -6,10 +6,10 @@ const names=["Children's Faith Activity Books",'Ministry Notebooks','Devotional 
 beforeAll(()=>buildStatic(root,{mode:'quote_only'}));
 const read=n=>fs.readFileSync(path.join(root,'dist',n),'utf8');
 test('seven exact custom-print services join existing discovery without duplicate or migrated routes',()=>{
- expect(renderer.products.map(p=>p.name)).toEqual(names);expect(Object.keys(registry)).toHaveLength(43);
+ expect(renderer.products.map(p=>p.name)).toEqual(names);expect(Object.keys(registry)).toHaveLength(44);
  for(const listing of ['index.html','custom-quote-products.html']){
-  const cards=extractCards(read(listing));expect(cards).toHaveLength(43);expect(cards.filter(h=>/data-cat="print"/.test(h))).toHaveLength(8);
-  const slugs=cards.map(h=>h.match(/href="\/?products\/([^"#]+)\.html/)[1]);expect(new Set(slugs).size).toBe(43);for(const p of renderer.products)expect(slugs).toContain(p.slug);
+  const cards=extractCards(read(listing));expect(cards).toHaveLength(44);expect(cards.filter(h=>/data-cat="print"/.test(h))).toHaveLength(8);
+  const slugs=cards.map(h=>h.match(/href="\/?products\/([^"#]+)\.html/)[1]);expect(new Set(slugs).size).toBe(44);for(const p of renderer.products)expect(slugs).toContain(p.slug);
  }
  const sitemap=read('sitemap.xml');for(const p of renderer.products)expect(sitemap.match(new RegExp('<loc>https://www.divineprinting.com/products/'+p.slug+'\\.html</loc>','g'))).toHaveLength(1);
 });
