@@ -100,7 +100,7 @@
             <input id="fconsent" type="checkbox" name="consent" value="agreed" required/>
             <label for="fconsent">I agree to be contacted by Divine Printing about this quote request.</label>
           </div>
-          <div class="h-captcha" data-size="compact" data-sitekey="a5f28750-0a52-40f2-a1b0-eee4c19022ae" data-callback="divineQuoteCaptchaReady" data-expired-callback="divineQuoteCaptchaExpired" data-error-callback="divineQuoteCaptchaError"></div>
+          <div data-form-captcha></div>
           <p id="quoteStatus" role="status" aria-live="polite"></p>
           <button type="submit" id="submitBtn" class="btn-submit">Send My Quote Request</button>
         </form>
@@ -118,7 +118,7 @@
   <div class="footer-col"><h4>Support</h4><a href="#quote">Get a Quote</a><a href="../shipping.html">Shipping Info</a><a href="../returns.html">Returns</a><a href="../faq.html">FAQ</a></div>
 </div><div class="footer-bottom"><span>&copy; 2026 Divine Printing &middot; divineprinting.com</span><span><a href="../privacy.html">Privacy Policy</a> &middot; <a href="../terms.html">Terms of Service</a></span></div></footer>
 <script src="/js/welcome-package-gallery.js" defer></script>
-<script src="/js/quote-config.js" defer></script>
+<script src="/js/quote-config.js" defer></script><script src="/js/form-captcha.js" defer></script>
 <script src="/js/vestment-quote.js" defer></script>
 </body>
 </html>

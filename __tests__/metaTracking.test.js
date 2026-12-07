@@ -25,7 +25,7 @@ function formHarness(outcome, options = {}) {
   const button = { disabled: false }, status = {};
   const acceptedQuote = jest.fn(async () => {}), calls = [];
   class Data { constructor() { this.fields = {}; } set(key, value) { this.fields[key] = value; } }
-  const window = { crypto: { randomUUID: () => 'opaque-quote-identity-123' }, DivineQuoteConfig: { endpoint: form.action, thankYouUrl: '/thank-you.html', timeoutMs: 10 }, location: { href: 'https://storefront.test/products/banner.html?fbclid=click#quote', pathname: '/products/banner.html' }, hcaptcha: { getResponse: () => options.captcha === false ? '' : 'token', reset() {} }, DivineMeta: { acceptedQuote, attribution: () => ({ fbp: 'existing-id' }) } };
+  const window = { crypto: { randomUUID: () => 'opaque-quote-identity-123' }, DivineQuoteConfig: { endpoint: form.action, thankYouUrl: '/thank-you.html', timeoutMs: 10 }, location: { href: 'https://storefront.test/products/banner.html?fbclid=click#quote', pathname: '/products/banner.html' }, DivineFormCaptcha: { field: 'g-recaptcha-response', attach: () => ({ getResponse: () => options.captcha === false ? '' : 'token', reset() {} }) }, DivineMeta: { acceptedQuote, attribution: () => ({ fbp: 'existing-id' }) } };
   const fetch = jest.fn(async (url, request) => {
     calls.push(request.body.fields);
     if (outcome === 'network') throw Error('offline');

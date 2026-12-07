@@ -68,13 +68,8 @@ function normalizeQuoteWebsite(value) {
   let completed = false;
   // Identity only; only an accepted HTTPS provider response authorizes conversion.
   const submissionId = window.crypto?.randomUUID?.() || ('quote-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
-  let captchaProblem = '';
   function announce(message) { status.textContent = message; }
-  function resetCaptcha() { try { window.hcaptcha?.reset(); } catch (_) { /* Keep entered fields usable. */ } }
-  window.divineQuoteCaptchaReady = () => { captchaProblem = ''; if (!inFlight) announce('CAPTCHA completed. You can send your request.'); };
-  window.divineQuoteCaptchaExpired = () => { captchaProblem = 'The CAPTCHA expired. Please complete it again.'; if (!inFlight) announce(captchaProblem); };
-  window.divineQuoteCaptchaError = () => { captchaProblem = 'CAPTCHA could not load. Check your connection or privacy settings, then reload this page before submitting.'; if (!inFlight) announce(captchaProblem); };
-  if (window.divineQuoteCaptchaLoadFailed) window.divineQuoteCaptchaError();
+  const captcha = window.DivineFormCaptcha?.attach(form, message => { if (!inFlight && !completed) announce(message); });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (completed || inFlight || button.disabled || !form.reportValidity()) return;
@@ -86,13 +81,9 @@ function normalizeQuoteWebsite(value) {
     }
     clearFieldError();
     if (!config || form.action !== config.endpoint) { announce('The quote form is unavailable. Please contact Divine Printing. Your details have been kept.'); return; }
-    let token;
-    try {
-      if (captchaProblem) { announce(captchaProblem); return; }
-      if (!window.hcaptcha || typeof window.hcaptcha.getResponse !== 'function') { announce('CAPTCHA is not ready. Check your connection or privacy settings and try completing it again.'); return; }
-      token = window.hcaptcha.getResponse();
-      if (!token) { announce('Please complete the CAPTCHA to continue.'); return; }
-    } catch (_) { announce('CAPTCHA could not be checked. Please reload the page before submitting. Your details are still shown here.'); return; }
+    if (!captcha) { announce('CAPTCHA is unavailable. Your details have been kept.'); return; }
+    const token = captcha.getResponse();
+    if (!token) return;
     inFlight = true;
     button.disabled = true;
     button.textContent = 'Sending...';
@@ -105,7 +96,7 @@ function normalizeQuoteWebsite(value) {
       const data = new FormData(form);
       if (website) data.set(website.name, normalizedWebsite);
       try { window.DivineQuoteOptions?.prepare(form, data); } catch (error) { announce(error.message || 'Please review your product selections.'); return; }
-      data.set('h-captcha-response', token);
+      data.set(window.DivineFormCaptcha.field, token);
       data.set('submission_id', submissionId);
       try {
         for (const [key, value] of Object.entries(window.DivineMeta?.attribution() || {})) data.set('meta_' + key, value);
@@ -139,8 +130,7 @@ function normalizeQuoteWebsite(value) {
       if (error.status === 429) announce('Formspree is receiving too many requests. Your details have been kept. Please wait before trying again.');
       else if (error.status) announce('Formspree did not accept this request. Review your details and CAPTCHA, or contact Divine Printing. Your details have been kept.');
       else announce(timedOut ? 'The request timed out. We could not confirm whether Formspree received it. Your details have been kept. Please contact Divine Printing before resending.' : 'We could not confirm whether Formspree received your request. Your details have been kept. Check your connection or contact Divine Printing before resending.');
-      resetCaptcha();
-      captchaProblem = '';
+      captcha.reset();
     } finally {
       clearTimeout(timer);
       inFlight = false;

@@ -38,34 +38,85 @@ function htmlFiles(directory, prefix = '') {
   });
 }
 const storefront = htmlFiles(root);
-const quotePages = storefront.filter(name => /async function submitQuote\(/.test(fs.readFileSync(path.join(root, name), 'utf8')));
-function handler(html, functionName) {
-  const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]).find(source => source.includes(`async function ${functionName}(`));
-  expect(script).toBeDefined();
-  return script;
+const endpoint = 'https://formspree.io/f/xqeydkya';
+function expectCaptchaForm(html) {
+  expect(html).toContain(`action="${endpoint}" method="POST"`);
+  expect(html.match(/<div data-form-captcha/g)).toHaveLength(1);
+  expect(html.match(/src="[^"]*js\/form-captcha\.js"/g)).toHaveLength(1);
+  expect(html).not.toMatch(/h-captcha|hcaptcha|send-quote\.php/i);
 }
-async function exercise(html, functionName, outcome) {
-  const formId = functionName === 'submitContact' ? 'contactForm' : 'quoteForm';
-  const elements = { submitBtn: { disabled: false, textContent: 'Send' }, [formId]: { style: {}, fields: { email: 'fixture@example.invalid', message: 'test only' } }, formSuccess: { style: {} } };
-  class MockFormData { constructor(form) { this.values = { ...form.fields }; } delete(key) { delete this.values[key]; } append(key, value) { this.values[key] = value; } }
-  const fetch = jest.fn(async () => { if (outcome === 'network') throw new Error('offline'); return { ok: outcome === 'success', json: async () => ({ errors: [{ message: 'Please retry' }] }) }; });
-  const context = { document: { getElementById: id => elements[id] }, FormData: MockFormData, fetch, alert: jest.fn(), hcaptcha: { getResponse: () => outcome === 'captcha' ? '' : 'mock-token', reset: jest.fn() }, window: { location: { href: '' } } };
-  vm.createContext(context); vm.runInContext(handler(html, functionName), context);
-  await context[functionName]({ preventDefault: jest.fn() });
-  if (outcome === 'captcha') { expect(fetch).not.toHaveBeenCalled(); expect(context.alert).toHaveBeenCalled(); return; }
+function contactRuntime(outcome) {
+  const input = { email: 'fixture@example.invalid', message: 'test only' };
+  const elements = {
+    submitBtn: { disabled: false, textContent: 'Send' },
+    contactForm: { action: endpoint, style: {}, fields: input },
+    contactStatus: {},
+    formSuccess: { style: {} }
+  };
+  class MockFormData {
+    constructor(form) { this.values = { ...form.fields }; }
+    set(key, value) { this.values[key] = value; }
+  }
+  const fetch = jest.fn(async () => {
+    if (outcome === 'network') throw new Error('offline');
+    const ok = outcome !== 'http';
+    const result = outcome === 'http' || outcome === 'explicit-error' ? { errors: [{ message: 'Please retry' }] } : { ok: true };
+    return { ok, status: outcome === 'no-content' ? 204 : ok ? 200 : 422, json: async () => result };
+  });
+  let token = outcome === 'captcha' ? '' : 'mock-token';
+  const reset = jest.fn(() => { token = ''; });
+  const attach = jest.fn((form, announce) => ({
+    getResponse() {
+      if (!token) announce('Please complete the CAPTCHA to continue.');
+      return token;
+    },
+    reset
+  }));
+  const context = {
+    document: { getElementById: id => elements[id], addEventListener: jest.fn() },
+    FormData: MockFormData, fetch,
+    window: { DivineFormCaptcha: { field: 'g-recaptcha-response', attach } }
+  };
+  const html = fs.readFileSync(path.join(root, 'contact.html'), 'utf8');
+  const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]).find(source => source.includes('async function submitContact('));
+  vm.createContext(context);
+  vm.runInContext(script, context);
+  return { fetch, elements, reset, submit: () => context.submitContact({ preventDefault: jest.fn() }) };
+}
+test('all active storefront HTML is free of obsolete PHP and CAPTCHA dependencies', () => {
+  const quotePages = storefront.filter(name => /id="quoteForm"/.test(fs.readFileSync(path.join(root, name), 'utf8')));
+  expect(quotePages).toHaveLength(38);
+  for (const filename of storefront) expect(fs.readFileSync(path.join(root, filename), 'utf8')).not.toMatch(/send-quote\.php|h-captcha|hcaptcha/i);
+  for (const filename of [...quotePages, 'contact.html']) expectCaptchaForm(fs.readFileSync(path.join(root, filename), 'utf8'));
+});
+test.each(['captcha', 'success', 'no-content', 'http', 'explicit-error', 'network'])('contact Formspree %s uses only mocked requests', async outcome => {
+  const { fetch, elements, reset, submit } = contactRuntime(outcome);
+  await Promise.all([submit(), submit()]);
+  if (outcome === 'captcha') {
+    expect(fetch).not.toHaveBeenCalled();
+    expect(elements.contactStatus.textContent).toMatch(/complete the CAPTCHA/);
+    return;
+  }
   expect(fetch).toHaveBeenCalledTimes(1);
   const [url, options] = fetch.mock.calls[0];
-  expect(url).toBe('https://formspree.io/f/xqeydkya'); expect(options.method).toBe('POST'); expect(options.headers.Accept).toBe('application/json');
-  expect(options.body.values).toEqual({ email: 'fixture@example.invalid', message: 'test only', 'h-captcha-response': 'mock-token' });
-  if (outcome === 'success') expect(context.window.location.href === '../thank-you.html' || elements.formSuccess.style.display === 'block').toBe(true);
-  else { expect(elements.submitBtn.disabled).toBe(false); expect(elements[formId].style.display).not.toBe('none'); expect(elements.formSuccess.style.display).not.toBe('block'); expect(context.window.location.href).toBe(''); expect(context.alert).toHaveBeenCalled(); expect(context.hcaptcha.reset).toHaveBeenCalled(); }
-}
-test('all active storefront HTML is free of legacy PHP dependencies', () => {
-  expect(quotePages).toHaveLength(19);
-  for (const filename of storefront) expect(fs.readFileSync(path.join(root, filename), 'utf8')).not.toMatch(/send-quote\.php/i);
-});
-describe.each([...quotePages.map(name => [name, 'submitQuote']), ['contact.html', 'submitContact']])('%s Formspree integration', (name, fn) => {
-  test.each(['captcha', 'success', 'http', 'network'])('%s uses only mocked requests', async outcome => exercise(fs.readFileSync(path.join(root, name), 'utf8'), fn, outcome));
+  expect(url).toBe(endpoint);
+  expect(options.method).toBe('POST');
+  expect(options.headers.Accept).toBe('application/json');
+  expect(options.body.values).toEqual({ email: 'fixture@example.invalid', message: 'test only', 'g-recaptcha-response': 'mock-token' });
+  if (outcome === 'success' || outcome === 'no-content') {
+    expect(elements.formSuccess.style.display).toBe('block');
+    await submit();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } else {
+    expect(elements.submitBtn.disabled).toBe(false);
+    expect(elements.contactForm.style.display).not.toBe('none');
+    expect(elements.contactForm.fields).toEqual({ email: 'fixture@example.invalid', message: 'test only' });
+    expect(elements.contactStatus.textContent).toMatch(/Please retry|Your details have been kept/);
+    expect(elements.formSuccess.style.display).not.toBe('block');
+    expect(reset).toHaveBeenCalledTimes(1);
+    await submit();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  }
 });
 const renderScript = `import ast,json,sys
 source=ast.parse(open(sys.argv[1]).read())
@@ -73,17 +124,15 @@ selected=[n for n in source.body if isinstance(n,ast.FunctionDef) or (isinstance
 namespace={}
 exec(compile(ast.Module(body=selected,type_ignores=[]),sys.argv[1],'exec'),namespace)
 print(json.dumps([namespace['render_page'](p) for p in namespace['PRODUCTS_EXTRA']]))`;
-test('isolated generator rendering preserves Formspree, CAPTCHA, success and retry behavior', async () => {
+test('isolated generator rendering uses the public shared CAPTCHA and quote submission', () => {
   const rendered = path.join(temporary, 'generated.json');
   const output = fs.openSync(rendered, 'w');
   try { execFileSync('python3', ['-c', renderScript, path.join(root, 'generate_pages2.py')], { stdio: ['ignore', output, 'inherit'] }); } finally { fs.closeSync(output); }
   const pages = JSON.parse(fs.readFileSync(rendered, 'utf8'));
   expect(pages.length).toBeGreaterThan(0);
   for (const html of pages) {
-    expect(html).not.toMatch(/send-quote\.php/);
-    expect(html).toContain('action="https://formspree.io/f/xqeydkya" method="POST"');
-    expect(html).toContain('https://js.hcaptcha.com/1/api.js'); expect(html).toContain('class="h-captcha"');
-    for (const outcome of ['captcha', 'success', 'http', 'network']) await exercise(html, 'submitQuote', outcome);
+    expectCaptchaForm(html);
+    expect(html).toContain('/js/vestment-quote.js');
   }
 });
 test('real artifact preserves every public route and existing local HTML/CSS asset reference', () => {

@@ -47,7 +47,7 @@ src="https://www.facebook.com/tr?id=2413483535782004&ev=PageView&noscript=1"
   <link rel="apple-touch-icon" href="images/logo-192.png" />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
   <link rel="stylesheet" href="styles.css"/>
-  <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
+
   <style>
     body { background: #1a0d30; }
 
@@ -358,7 +358,8 @@ src="https://www.facebook.com/tr?id=2413483535782004&ev=PageView&noscript=1"
         <textarea name="message" placeholder="Tell us about your project, event, or question…" required></textarea>
       </div>
 
-      <div class="h-captcha" data-sitekey="a5f28750-0a52-40f2-a1b0-eee4c19022ae" style="margin-bottom:16px;"></div>
+      <div data-form-captcha style="margin-bottom:16px;"></div>
+      <p id="contactStatus" role="status" aria-live="polite"></p>
       <button type="submit" class="submit-btn" id="submitBtn">&#10013; Send Message</button>
       <p class="privacy-note">🔒 Your information is kept private and never shared.</p>
     </form>
@@ -406,37 +407,69 @@ src="https://www.facebook.com/tr?id=2413483535782004&ev=PageView&noscript=1"
 </footer>
 
 <script>
+let contactCaptcha;
+let contactSending = false;
+let contactComplete = false;
+
+function announceContact(message) {
+  document.getElementById('contactStatus').textContent = message;
+}
+
+function initializeContactCaptcha() {
+  if (!contactCaptcha && window.DivineFormCaptcha) {
+    contactCaptcha = window.DivineFormCaptcha.attach(document.getElementById('contactForm'), message => {
+      if (!contactSending && !contactComplete) announceContact(message);
+    });
+  }
+}
+
+document.addEventListener('DOMContentLoaded', initializeContactCaptcha);
+
 async function submitContact(e) {
   e.preventDefault();
-  const token = hcaptcha.getResponse();
-  if (!token) {
-    alert('Please complete the CAPTCHA to continue.');
+  if (contactSending || contactComplete) return;
+  initializeContactCaptcha();
+  if (!contactCaptcha) {
+    announceContact('CAPTCHA is unavailable. Your details have been kept.');
     return;
   }
+  const token = contactCaptcha.getResponse();
+  if (!token) return;
+  const form = document.getElementById('contactForm');
   const btn = document.getElementById('submitBtn');
-  btn.textContent = 'Sending…'; btn.disabled = true;
+  const label = btn.textContent;
+  contactSending = true;
+  btn.textContent = 'Sending…';
+  btn.disabled = true;
+  announceContact('Sending your message…');
   try {
-    const formData = new FormData(document.getElementById('contactForm'));
-    formData.delete('h-captcha-response');
-    formData.append('h-captcha-response', token);
-    const res = await fetch('https://formspree.io/f/xqeydkya', {
+    const formData = new FormData(form);
+    formData.set(window.DivineFormCaptcha.field, token);
+    const res = await fetch(form.action, {
       method: 'POST',
       body: formData,
       headers: { 'Accept': 'application/json' }
     });
-    const json = await res.json();
-    if (res.ok) {
-      document.getElementById('contactForm').style.display = 'none';
+    const json = res.status === 204 ? {} : await res.json();
+    const errors = Array.isArray(json?.errors) ? json.errors : [];
+    const invalidResponse = !json || typeof json !== 'object' || Array.isArray(json) ||
+      ('ok' in json && json.ok !== true) || json.error || errors.length;
+    if (res.ok && !invalidResponse) {
+      contactComplete = true;
+      form.style.display = 'none';
       document.getElementById('formSuccess').style.display = 'block';
     } else {
-      btn.textContent = '&#10013; Send Message'; btn.disabled = false;
-      hcaptcha.reset();
-      alert((json.errors && json.errors.map(e => e.message).join(', ')) || 'Something went wrong. Please try again.');
+      contactCaptcha.reset();
+      announceContact(errors.map(error => error.message).filter(Boolean).join(', ') ||
+        'Formspree did not accept your message. Please check the CAPTCHA and try again. Your details have been kept.');
     }
   } catch (err) {
-    btn.textContent = '&#10013; Send Message'; btn.disabled = false;
-    hcaptcha.reset();
-    alert('Network error. Please try again.');
+    contactCaptcha.reset();
+    announceContact('We could not confirm whether Formspree received your message. Your details have been kept. Check your connection or contact Divine Printing before trying again.');
+  } finally {
+    contactSending = false;
+    btn.disabled = contactComplete;
+    if (!contactComplete) btn.textContent = label;
   }
 }
 </script>
@@ -445,5 +478,5 @@ async function submitContact(e) {
 <script async src="https://cdn.snipcart.com/themes/v3.0.31/default/snipcart.js"></script>
 <script src="/snipcart-custom.js"></script>
 <div hidden id="snipcart" data-api-key="ZjljZmI1ODItM2VmOS00M2ZhLTg3ZGItNmUwY2NiZjViMjQ4NjM5MTE0Njk1NzE1MTQwNTE3" data-config-modal-style="side"></div>
-</body>
+<script src="/js/quote-config.js" defer></script><script src="/js/form-captcha.js" defer></script></body>
 </html>
