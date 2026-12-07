@@ -1,4 +1,25 @@
 'use strict';
+
+function normalizeQuoteWebsite(value) {
+  const entered = value.trim();
+  if (!entered) return '';
+  if (entered.startsWith('/') || /[\s\\]/.test(entered)) return null;
+  const hasWebProtocol = /^https?:\/\/[^/?#]/i.test(entered);
+  if (!hasWebProtocol && /^[a-z][a-z\d+.-]*:(?!\d+(?:[/?#]|$))/i.test(entered)) return null;
+  const address = hasWebProtocol ? entered : 'https://' + entered;
+  try {
+    const url = new URL(address);
+    const host = url.hostname.replace(/\.$/, '');
+    const domain = host.includes('.') && host.split('.').every(label =>
+      /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label)
+    );
+    if (url.username || url.password || (!domain && !host.startsWith('['))) return null;
+    return address;
+  } catch (_) {
+    return null;
+  }
+}
+
 // One initializer per document, even if a script is accidentally loaded twice.
 (function initializeQuoteForm() {
   const form = document.getElementById('quoteForm');
@@ -7,6 +28,42 @@
   const config = window.DivineQuoteConfig;
   const button = document.getElementById('submitBtn');
   const status = document.getElementById('quoteStatus');
+  const website = form.elements.namedItem('artwork_url');
+  const fieldError = document.createElement('p');
+  fieldError.id = 'quoteFieldError';
+  fieldError.className = 'quote-field-error';
+  let invalidField;
+  let previousDescription;
+  let previousInvalid;
+  function clearFieldError() {
+    if (!invalidField) return;
+    for (const [attribute, value] of [['aria-describedby', previousDescription], ['aria-invalid', previousInvalid]]) {
+      if (value === null) invalidField.removeAttribute(attribute);
+      else invalidField.setAttribute(attribute, value);
+    }
+    fieldError.remove();
+    invalidField = undefined;
+  }
+  form.addEventListener('invalid', event => {
+    const field = event.target;
+    event.preventDefault();
+    const first = Array.from(form.elements).find(control => control.willValidate && !control.validity.valid);
+    if (field !== first) return;
+    clearFieldError();
+    invalidField = field;
+    previousDescription = field.getAttribute('aria-describedby');
+    previousInvalid = field.getAttribute('aria-invalid');
+    fieldError.textContent = field.validationMessage;
+    (field.closest('.form-check') || field).after(fieldError);
+    field.setAttribute('aria-describedby', [previousDescription, fieldError.id].filter(Boolean).join(' '));
+    field.setAttribute('aria-invalid', 'true');
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: 'center' });
+  }, true);
+  form.addEventListener('input', event => {
+    if (event.target === website) website.setCustomValidity('');
+    if (event.target === invalidField && event.target.validity.valid) clearFieldError();
+  });
   let inFlight = false;
   let completed = false;
   // Identity only; only an accepted HTTPS provider response authorizes conversion.
@@ -21,6 +78,13 @@
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (completed || inFlight || button.disabled || !form.reportValidity()) return;
+    const normalizedWebsite = website ? normalizeQuoteWebsite(website.value) : null;
+    if (website && normalizedWebsite === null) {
+      website.setCustomValidity('Enter a website such as example.org or https://example.org, or leave this field blank.');
+      website.reportValidity();
+      return;
+    }
+    clearFieldError();
     if (!config || form.action !== config.endpoint) { announce('The quote form is unavailable. Please contact Divine Printing. Your details have been kept.'); return; }
     let token;
     try {
@@ -39,6 +103,7 @@
     try {
       controller = new AbortController();
       const data = new FormData(form);
+      if (website) data.set(website.name, normalizedWebsite);
       try { window.DivineQuoteOptions?.prepare(form, data); } catch (error) { announce(error.message || 'Please review your product selections.'); return; }
       data.set('h-captcha-response', token);
       data.set('submission_id', submissionId);

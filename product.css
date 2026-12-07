@@ -424,3 +424,8 @@
 #quote { scroll-margin-top: var(--quote-header-offset, 120px); }
 #quoteHeading:focus-visible { outline: 2px solid var(--gold); outline-offset: 6px; }
 #quoteStatus { min-height: 1.5em; }
+.quote-field-error {
+  color: #ffd1d1;
+  font-size: .88rem;
+  margin: 0 0 12px;
+}

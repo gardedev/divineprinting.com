@@ -19,8 +19,9 @@ test('build refuses conflicting Meta installations and shared insertion is idemp
   for (const tag of ['<script>fbq("init","other")</script>', '<img src="https://www.facebook.com/tr?id=other">', '<script src="/other/meta-tracking.js"></script>']) expect(() => addMetaTracking(html.replace('</body>', tag + '</body>'))).toThrow(/Conflicting/);
 });
 function formHarness(outcome, options = {}) {
-  let submit;
-  const form = { dataset: {}, action: 'https://formspree.io/f/test', reportValidity: () => options.valid !== false, addEventListener: (name, callback) => { submit = callback; } };
+  const listeners = {};
+  const website = options.website === undefined ? null : { name: 'artwork_url', value: options.website, setCustomValidity: jest.fn(), reportValidity: jest.fn() };
+  const form = { dataset: {}, elements: { namedItem: () => website }, action: 'https://formspree.io/f/test', reportValidity: () => options.valid !== false, addEventListener: (name, callback) => { listeners[name] = callback; } };
   const button = { disabled: false }, status = {};
   const acceptedQuote = jest.fn(async () => {}), calls = [];
   class Data { constructor() { this.fields = {}; } set(key, value) { this.fields[key] = value; } }
@@ -31,10 +32,32 @@ function formHarness(outcome, options = {}) {
     if (outcome === 'timeout' || outcome === 'late') return new Promise(resolve => { if (outcome === 'late') setTimeout(() => resolve({ status: 200, ok: true, text: async () => '{}' }), 25); });
     return { status: typeof outcome === 'number' ? outcome : 200, ok: typeof outcome !== 'number' || outcome < 300, text: async () => outcome === 'malformed' ? 'not json' : outcome === 'primitive' ? 'true' : outcome === 'array' ? '[]' : outcome === 'false-string' ? '{"ok":"false"}' : outcome === 'explicit' ? '{"errors":[{"message":"error"}]}' : '{}' };
   });
-  const document = { getElementById: id => ({ quoteForm: form, submitBtn: button, quoteStatus: status })[id], querySelector: () => null };
+  const document = { createElement: () => ({}), getElementById: id => ({ quoteForm: form, submitBtn: button, quoteStatus: status })[id], querySelector: () => null };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'js/vestment-quote.js'), 'utf8'), { window, document, FormData: Data, URL, AbortController, fetch, setTimeout, clearTimeout, console });
-  return { submit: () => submit({ preventDefault() {} }), window, acceptedQuote, fetch, calls, button, status };
+  return { submit: () => listeners.submit({ preventDefault() {} }), website, window, acceptedQuote, fetch, calls, button, status };
 }
+test.each([
+  ['www.example.org', 'https://www.example.org'],
+  ['example.org', 'https://example.org'],
+  ['https://example.org', 'https://example.org'],
+  ['http://example.org', 'http://example.org'],
+  ['https://www.example.org', 'https://www.example.org'],
+  ['  example.org/path  ', 'https://example.org/path'],
+  ['', ''],
+  ['   ', ''],
+])('website %j reaches the provider as %j', async (entered, expected) => {
+  const h = formHarness(200, { website: entered });
+  await h.submit();
+  expect(h.calls[0].artwork_url).toBe(expected);
+  expect(h.website.value).toBe(entered);
+});
+test.each(['not a website', 'https://', 'example..org', '//example.org', 'ftp://example.org', 'javascript:alert(1)', 'data:text/html,hello', 'https://name@example.org'])('website %j is rejected before a request', async entered => {
+  const h = formHarness(200, { website: entered });
+  await h.submit();
+  expect(h.website.setCustomValidity).toHaveBeenCalledWith(expect.stringContaining('Enter a website'));
+  expect(h.fetch).not.toHaveBeenCalled();
+  expect(h.acceptedQuote).not.toHaveBeenCalled();
+});
 test.each([200, 204])('accepted provider response %s emits once, then prevents repeat submission', async status => {
   const h = formHarness(status);
   await Promise.all([h.submit(), h.submit()]); await h.submit();
